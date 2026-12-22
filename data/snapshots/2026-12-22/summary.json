@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-22",
+  "stores_attempted": 243,
+  "stores_ok": 238,
+  "stores_failed": 5,
+  "variants": 883936,
+  "new_variants": 2192,
+  "seconds": 633.6,
+  "throttle_events": 0,
+  "final_rate_interval": 1.0
+}

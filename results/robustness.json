@@ -1,0 +1,36 @@
+{
+  "sale_date": "2026-11-27",
+  "headline_phantom_rate_pct": 48.16,
+  "median_store_phantom_rate_pct": 48.34,
+  "phantom_rate_without_5_largest_stores_pct": 45.6,
+  "five_largest_stores": [
+    "everlane.com",
+    "gymshark.com",
+    "primary.com",
+    "oneractive.com",
+    "universalstandard.com"
+  ],
+  "bootstrap_resamples": 2000,
+  "bootstrap_95ci_by_store": {
+    "overall": [
+      35.64,
+      59.73
+    ],
+    "creator": [
+      3.2,
+      32.51
+    ],
+    "established_dtc": [
+      38.57,
+      62.71
+    ],
+    "gap": [
+      13.73,
+      55.05
+    ]
+  },
+  "sensitivity_range_pct": [
+    47.97,
+    49.31
+  ]
+}

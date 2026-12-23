@@ -1,0 +1,11 @@
+setting,value,variants_advertising,phantom_rate_pct,creator_pct,established_dtc_pct
+phantom tolerance,0.0,475422,47.97,12.33,50.67
+phantom tolerance,0.005,475422,48.16,12.34,50.87
+phantom tolerance,0.01,475422,48.28,12.36,51.0
+phantom tolerance,0.02,475422,48.35,12.36,51.08
+blackout days,7.0,478072,49.31,12.33,52.11
+blackout days,14.0,475422,48.16,12.34,50.87
+blackout days,21.0,470547,48.33,12.25,51.1
+min baseline days,5.0,477752,48.15,12.33,50.85
+min baseline days,10.0,475422,48.16,12.34,50.87
+min baseline days,20.0,467682,48.55,12.22,51.35

@@ -30,9 +30,11 @@ PLAN = [
 ]
 
 
-def build() -> pd.DataFrame:
+def build(post_sale_days: int = 0) -> pd.DataFrame:
     rng = random.Random(20261127)
-    days = pd.date_range(START, SALE_DATE, freq="D")
+    days = pd.date_range(
+        START, SALE_DATE + timedelta(days=post_sale_days), freq="D"
+    )
     blackout_start = SALE_DATE - timedelta(days=14)
 
     rows = []
@@ -48,6 +50,7 @@ def build() -> pd.DataFrame:
                 compare = None
                 in_blackout = blackout_start <= d < SALE_DATE
                 is_sale_day = d == SALE_DATE
+                after_sale = d > SALE_DATE
 
                 if behaviour == "honest":
                     if is_sale_day:
@@ -70,6 +73,10 @@ def build() -> pd.DataFrame:
                 elif behaviour == "permanent":
                     compare = round(base * 1.50, 2)
                     price = base
+                # Every "was" price comes down once the sale is over. Real stores
+                # do this, and it must not change how the sale itself is judged.
+                if after_sale:
+                    compare = None
                 # no_claim leaves price flat and compare None
 
                 # A little noise everywhere, so medians are doing real work.
@@ -94,9 +101,15 @@ def build() -> pd.DataFrame:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data/test")
+    ap.add_argument(
+        "--post-sale-days",
+        type=int,
+        default=25,
+        help="days of snapshots after the sale, as collection kept running",
+    )
     args = ap.parse_args()
 
-    df = build()
+    df = build(args.post_sale_days)
     root = Path(args.out)
     truth = df[["variant_id", "behaviour"]].drop_duplicates()
 

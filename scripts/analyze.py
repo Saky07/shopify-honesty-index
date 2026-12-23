@@ -14,7 +14,7 @@ Per variant:
 
 A variant that advertises a discount is then one of:
 
-  phantom     real <= 0           the price is not below its own normal price
+  phantom     real <= tolerance   the price is not below its own normal price
   overstated  0 < real < claimed/2 less than half the advertised saving is real
   honest      real >= claimed/2
 
@@ -46,7 +46,7 @@ import pandas as pd
 PRICE_COLUMNS = ["date", "domain", "variant_id", "price", "compare_at_price", "available"]
 
 
-def load_prices(root: Path) -> pd.DataFrame:
+def load_prices(root: Path, until: pd.Timestamp | None = None) -> pd.DataFrame:
     """Read every snapshot, taking only the columns scoring needs.
 
     Named explicitly because early snapshots carry a product_id column that
@@ -56,17 +56,43 @@ def load_prices(root: Path) -> pd.DataFrame:
     if not paths:
         raise SystemExit(f"no snapshots found under {root}")
 
-    frames = []
-    for path in paths:
-        if path.stat().st_size == 0:
-            continue
-        frames.append(pd.read_parquet(path, columns=PRICE_COLUMNS))
-    if not frames:
+    # A full season is tens of millions of rows. Snapshots after the sale are
+    # skipped unread, and the repeated text columns are stored as categories,
+    # which keeps the whole window in a few GB rather than running out.
+    paths = [p for p in paths if p.stat().st_size > 0]
+    if until is not None:
+        paths = [p for p in paths if pd.Timestamp(p.parent.name) <= until]
+    if not paths:
         raise SystemExit(f"every snapshot under {root} was empty")
 
-    df = pd.concat(frames, ignore_index=True)
-    df["date"] = pd.to_datetime(df["date"])
-    return df
+    # Only variants present on the last day kept (the sale date) can be scored,
+    # so every other day is filtered to those as it is read.
+    keep_ids = None
+    if until is not None:
+        sale_path = [p for p in paths if pd.Timestamp(p.parent.name) == until]
+        if sale_path:
+            keep_ids = pd.read_parquet(sale_path[0], columns=["variant_id"])[
+                "variant_id"
+            ].unique()
+
+    domains = pd.CategoricalDtype(
+        sorted(
+            set().union(
+                *(pd.read_parquet(p, columns=["domain"])["domain"].unique() for p in paths)
+            )
+        )
+    )
+
+    frames = []
+    for path in paths:
+        f = pd.read_parquet(path, columns=PRICE_COLUMNS).drop(columns=["available"])
+        if keep_ids is not None:
+            f = f[f["variant_id"].isin(keep_ids)]
+        f["date"] = pd.to_datetime(f["date"])
+        f["domain"] = f["domain"].astype(domains)
+        frames.append(f)
+
+    return pd.concat(frames, ignore_index=True)
 
 
 def load_catalog(root: Path) -> pd.DataFrame:
@@ -89,9 +115,16 @@ def classify(
 ) -> pd.DataFrame:
     blackout_start = sale_date - timedelta(days=blackout_days)
 
+    # Days after the sale say nothing about how the sale was priced, and they
+    # dilute the permanent-sale share when "was" prices come down afterwards.
+    prices = prices[prices["date"] <= sale_date]
+
     sale = prices[prices["date"] == sale_date].copy()
     if sale.empty:
         raise SystemExit(f"no snapshot for sale date {sale_date.date()}")
+
+    # Only variants on sale day can be scored, so their history is all we keep.
+    prices = prices[prices["variant_id"].isin(sale["variant_id"].unique())]
 
     baseline_rows = prices[prices["date"] < blackout_start]
     if baseline_rows.empty:
@@ -100,10 +133,16 @@ def classify(
             f"baseline window is empty. Reduce --blackout-days."
         )
 
-    key = ["domain", "variant_id"]
+    # Shopify variant ids are unique across the whole platform, so one integer
+    # key does the job of (domain, variant_id) at a fraction of the memory.
+    # Fall back to the pair if that ever stops holding.
+    if sale.groupby("variant_id", observed=True)["domain"].nunique().max() == 1:
+        key = ["variant_id"]
+    else:
+        key = ["domain", "variant_id"]
 
     base = (
-        baseline_rows.groupby(key)["price"]
+        baseline_rows.groupby(key, observed=True)["price"]
         .agg(baseline="median", baseline_days="count", baseline_min="min")
         .reset_index()
     )
@@ -112,15 +151,15 @@ def classify(
         (prices["date"] >= blackout_start) & (prices["date"] < sale_date)
     ]
     blackout = (
-        blackout_rows.groupby(key)["price"]
+        blackout_rows.groupby(key, observed=True)["price"]
         .agg(blackout_max="max")
         .reset_index()
     )
 
     # How often was a "was" price displayed at all, across the whole window.
-    flagged = prices.assign(on_sale=prices["compare_at_price"].notna())
+    on_sale = prices["compare_at_price"].notna()
     sale_freq = (
-        flagged.groupby(key)["on_sale"]
+        on_sale.groupby([prices[k] for k in key], observed=True)
         .agg(days_observed="count", days_flagged="sum")
         .reset_index()
     )
@@ -210,11 +249,11 @@ def per_group(df: pd.DataFrame, col: str, min_n: int = 0) -> pd.DataFrame:
     if adv.empty:
         return pd.DataFrame()
     if min_n > 0:
-        big = adv.groupby(col)[col].transform("size") >= min_n
+        big = adv.groupby(col, observed=True)[col].transform("size") >= min_n
         adv = adv[big]
         if adv.empty:
             return pd.DataFrame()
-    g = adv.groupby(col)
+    g = adv.groupby(col, observed=True)
     out = pd.DataFrame(
         {
             "advertised_variants": g.size(),
@@ -262,7 +301,7 @@ def main() -> int:
     root = Path(args.data)
     sale_date = pd.Timestamp(args.sale_date)
 
-    prices = load_prices(root)
+    prices = load_prices(root, until=sale_date)
     print(
         f"loaded {len(prices):,} price rows across "
         f"{prices['date'].nunique()} days "
@@ -293,15 +332,22 @@ def main() -> int:
         (sale_date - timedelta(days=args.blackout_days) - prices["date"].min()).days
     )
     stats["stores"] = int(df["domain"].nunique())
+    df["segment"] = np.where(df["category"] == "creator", "creator", "established_dtc")
+    stats["segments"] = {
+        seg: {**summarise(g), "stores": int(g["domain"].nunique())}
+        for seg, g in df.groupby("segment", observed=True)
+    }
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "headline.json").write_text(json.dumps(stats, indent=2) + "\n")
-
     by_brand = per_group(df, "domain", min_n=args.min_brand_variants)
     by_cat = per_group(df, "category")
+    by_seg = per_group(df, "segment")
+    if not by_seg.empty:
+        by_seg.to_csv(out / "by_segment.csv", index=False)
     stats["min_brand_variants"] = args.min_brand_variants
     stats["brands_reportable"] = int(len(by_brand))
+    (out / "headline.json").write_text(json.dumps(stats, indent=2) + "\n")
     if not by_brand.empty:
         by_brand.to_csv(out / "by_brand.csv", index=False)
     if not by_cat.empty:
@@ -320,6 +366,7 @@ def main() -> int:
         "verdict",
         "permanent_sale",
         "pre_inflation",
+        "segment",
     ]
     df[keep].to_parquet(out / "scored_variants.parquet", index=False)
 

@@ -1,10 +1,9 @@
 name: daily snapshot
 
 on:
-  schedule:
-    # 09:12 UTC daily. Deliberately off the hour: every scheduled job on GitHub
-    # queues at :00, and a delayed run is a lost baseline day.
-    - cron: "12 9 * * *"
+  # Collection for the 2026 study ended after Black Friday. The daily schedule
+  # ran at 09:12 UTC ("12 9 * * *"), deliberately off the hour because every
+  # scheduled job on GitHub queues at :00. Restore it to run another season.
   workflow_dispatch:
 
 permissions:

@@ -11,7 +11,7 @@ Every one of those studies looks at large retailers, because that is who price c
 sites track. Nobody watches the independent DTC brands, so nobody knows whether they
 behave the same way. This project collects the evidence to find out.
 
-**243 verified Shopify storefronts**, polled daily from **7 October 2026** to **Black
+**243 verified Shopify storefronts**, polled daily from **8 October 2026** to **Black
 Friday, 27 November 2026**. Three segments are measured by one identical method, so the
 interesting result may be the gap between them rather than any single figure:
 
@@ -69,7 +69,58 @@ tolerance band is set by `--phantom-tolerance` and reported in every result file
 
 ## Results
 
-Published after 27 November 2026.
+**48% of advertised Black Friday discounts were phantom**: the sale price was not below
+that product's own normal price. But the headline hides the real finding, which is the
+gap between segments.
+
+![Phantom discount rate by segment](results/phantom_by_segment.png)
+
+| Segment | Stores | Discounted variants | Phantom | Honest | Median claimed | Median real |
+|---|---|---|---|---|---|---|
+| Established DTC | 204 | 441,907 | **51%** | 40% | 40% | 0% |
+| Creator and celebrity brands | 37 | 33,515 | **12%** | 80% | 40% | 40% |
+| All stores | 241 | 475,422 | **48%** | 43% | 40% | 8% |
+
+Both segments advertised the same median discount, 40% off. For creator brands that 40%
+was real. For established DTC brands the median real saving was zero.
+
+The main driver is the **permanent sale**. 54% of established DTC variants showed a "was"
+price on at least 90% of observed days, so the struck-through price they discounted from
+almost never applied. Among creator brands that figure was 18%. Raising prices in the
+fortnight before the sale and then "cutting" them was rare by comparison (5% of DTC
+variants, 1% of creator variants).
+
+By category, phantom rates ran from 5% (marketplace) and 12% (creator) to 53% (apparel),
+85% (food and beverage) and 88% (beauty). Full tables are in
+[`results/by_category.csv`](results/by_category.csv) and
+[`results/by_segment.csv`](results/by_segment.csv).
+
+### How much to trust these numbers
+
+- **Thresholds barely matter.** Across every phantom tolerance (0 to 2%), blackout length
+  (7, 14 and 21 days) and minimum baseline (5, 10 and 20 days), the headline stayed
+  between 48.0% and 49.3%, creator brands between 12.2% and 12.4%, and established DTC
+  between 50.7% and 52.1%. See [`results/sensitivity.csv`](results/sensitivity.csv).
+- **A few giant catalogues do not drive it.** The median store's phantom rate is 48.3%,
+  and dropping the five largest catalogues gives 45.6%.
+- **The gap is real, the exact level is less certain.** Variants inside one store share a
+  pricing policy, so the honest unit of uncertainty is the store. Resampling whole stores
+  2,000 times gives 95% intervals of 36 to 60% overall, 39 to 63% for established DTC and
+  3 to 33% for creator brands. The gap between them, 14 to 55 points, never comes close to
+  zero. See [`results/robustness.json`](results/robustness.json).
+- **The big-box comparison is indicative, not like for like.** WalletHub's 36% compares
+  against a pre-Black-Friday price at large retailers. This study compares each product
+  against its own 36-day baseline.
+
+Reproduce everything with:
+
+```bash
+python scripts/analyze.py --sale-date 2026-11-27
+python scripts/robustness.py --sale-date 2026-11-27
+python scripts/make_chart.py
+```
+
+The analysis loads about 42 million price rows and peaks at roughly 4 GB of memory.
 
 ---
 
@@ -104,7 +155,11 @@ python scripts/check_test.py
 ```
 
 Current state: **100% verdict accuracy across 1,200 planted variants, 0 false positives on
-both behaviour flags.**
+both behaviour flags.** The test data also runs 25 days past the sale, with every "was"
+price removed, because collection kept going after Black Friday. An earlier version let
+those post-sale days dilute the permanent-sale check, which then caught 0 of the 100
+planted permanent sales. Post-sale snapshots are now ignored when scoring, and the check
+is back to 100/100.
 
 ---
 
@@ -156,6 +211,12 @@ be explainable from that day's `run_log.csv`.
   was simply whichever went first, the losses looked random rather than like a rate problem.
 - Variants that appear partway through the window have shorter baselines. The
   `--min-baseline-days` floor excludes those with too little history to judge.
+- Some food, beverage and beauty stores keep a standing "was" price to show a
+  subscribe-and-save or bundle discount. Against the product's own history these count as
+  phantom Black Friday discounts, which is accurate for this question, but those categories'
+  high rates partly reflect that pricing style rather than a Black Friday tactic.
+- Collection continued to 22 December 2026. Snapshots after the sale date are kept in the
+  dataset but ignored by the analysis.
 - A discount can be genuine against a competitor's price while being phantom against the
   brand's own history. This project measures the second thing, and says so.
 
